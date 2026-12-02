@@ -22,14 +22,19 @@ The user asked for "pretty and no bugs", so after it compiles:
 2. review the UI code once for logic bugs (tap handling in each engine, layout in `BoardView.kt`).
 The Gradle wrapper jar is missing, so use the `gradle` command (install Gradle 8.9 if absent), not `./gradlew`.
 
-## Signing key (not in the repo)
-`keystore/lmdevs-release.jks` and `keystore.properties` are deliberately **git-ignored and not in the repo**.
-The user has them in the zip `SolitaireSuite.zip` from the previous session. Ask the user, once and briefly, to attach
-those two files (or the whole zip) to this chat, then place them at `keystore/lmdevs-release.jks` and `keystore.properties`
-in the project root. Never commit them, never print the password, never push them to the repo.
-Verify afterwards with `keytool -list -keystore keystore/lmdevs-release.jks` (owner CN=LMDevs, EMAILADDRESS=top.lmdevs@gmail.com)
-and `apksigner verify --print-certs` on the final APK.
-If the user can't provide them, build a debug APK to prove compilation, say clearly it is NOT signed by LMDevs, and explain why.
+## Signing key: generate a fresh one
+The key from the previous session is **not available** (it was never committed and the user has not downloaded it). Ignore it.
+No version of the app has been published, so a new key is equally valid. Create it in the project root yourself:
+
+    PW=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)
+    keytool -genkeypair -keystore keystore/lmdevs-release.jks -alias lmdevs -keyalg RSA -keysize 4096 -validity 36500 \
+      -storepass "$PW" -keypass "$PW" -dname "CN=LMDevs, O=LMDevs, EMAILADDRESS=top.lmdevs@gmail.com"
+    printf 'storeFile=keystore/lmdevs-release.jks\nstorePassword=%s\nkeyAlias=lmdevs\nkeyPassword=%s\n' "$PW" "$PW" > keystore.properties
+
+(`mkdir -p keystore` first.) Both files are git-ignored. Never commit them or push them to the repo.
+At the end, **send the user `keystore/lmdevs-release.jks` with SendUserFile and state the password in your final message**, and tell them
+to back both up: every future update of the app must be signed with this same key.
+Verify the final APK with `apksigner verify --print-certs` (owner CN=LMDevs, EMAILADDRESS=top.lmdevs@gmail.com).
 
 ## Environment prerequisites
 The session's network access must allow: `dl.google.com`, `maven.google.com`, `*.gradle.org`, `plugins.gradle.org`,
@@ -43,11 +48,11 @@ GitHub Actions endpoints (secrets, workflow runs) are blocked from sessions; do 
 2. Install the Android SDK: command-line tools from `dl.google.com` (`commandlinetools-linux-*_latest.zip`), then
    `sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"` after accepting licenses. Set `ANDROID_HOME`, write `local.properties` (`sdk.dir=`).
 3. Install Gradle 8.9 if not present. Run `gradle testDebugUnitTest --stacktrace`, fix errors, repeat.
-4. Restore the key files (see above), then `gradle assembleRelease`. Output: `app/build/outputs/apk/release/app-release.apk`.
+4. Create the signing key (see above), then `gradle assembleRelease`. Output: `app/build/outputs/apk/release/app-release.apk`.
 5. Verify the signature with `apksigner verify --print-certs`.
 6. Optional sanity check: run an emulator is not possible here; at least run `aapt2 dump badging` to confirm the package name, label "Solitaire Suite" and icon.
 7. Push any code fixes to `main` (use `git -c push.negotiate=true push`). Do **not** commit keystore files or `local.properties`.
-8. Send the APK with SendUserFile and tell the user in 2-3 lines: what was fixed, that it is signed by LMDevs, and how to install
+8. Send the APK and the keystore with SendUserFile and tell the user in 2-3 lines: what was fixed, that it is signed by LMDevs, the key password, and how to install
    (allow "install unknown apps" for their browser or file manager).
 
 ## Known design decisions (don't undo without reason)
