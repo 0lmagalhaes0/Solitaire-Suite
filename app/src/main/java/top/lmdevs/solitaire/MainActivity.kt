@@ -3,6 +3,7 @@ package top.lmdevs.solitaire
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,6 +28,18 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         setContent { SolitaireApp() }
+    }
+
+    private val model: AppViewModel by viewModels()
+
+    override fun onStart() {
+        super.onStart()
+        model.audio.onForeground(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        model.audio.onForeground(false)
     }
 }
 

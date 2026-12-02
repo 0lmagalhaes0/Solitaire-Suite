@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -108,6 +110,12 @@ fun MenuScreen(vm: AppViewModel) {
         }
 
         PillButton("Themes", Modifier.fillMaxWidth(), accent = th.accent) { vm.openThemes() }
+        Spacer(Modifier.height(14.dp))
+        GlassPanel(Modifier.fillMaxWidth()) {
+            Text("Settings", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            SettingSwitch("Sound effects", vm.sfxOn, th.accent) { vm.setSfx(it) }
+            SettingSwitch("Background music", vm.musicOn, th.accent) { vm.setMusic(it) }
+        }
         Spacer(Modifier.height(10.dp))
         Text(
             "Win games to earn XP, climb the ranks and unlock new themes.",
@@ -208,3 +216,15 @@ private fun lighten(c: Color): Color = Color(
     blue = c.blue + (1f - c.blue) * 0.35f,
     alpha = 1f
 )
+
+@Composable
+private fun SettingSwitch(label: String, checked: Boolean, accent: Color, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = Color(0xFF1A1A1A))
+        )
+    }
+}

@@ -11,6 +11,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.lmdevs.solitaire.audio.AudioEngine
+import top.lmdevs.solitaire.audio.Sfx
 import top.lmdevs.solitaire.data.Ranks
 import top.lmdevs.solitaire.data.Scoring
 import top.lmdevs.solitaire.engine.Game
@@ -73,6 +75,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val id = prefs.getInt("el_${e.name}", -1)
             if (id >= 0) m[e] = id
         }
+    }
+
+    val audio = AudioEngine(app)
+
+    var sfxOn by mutableStateOf(prefs.getBoolean("sfx", true))
+        private set
+    var musicOn by mutableStateOf(prefs.getBoolean("music", true))
+        private set
+
+    init {
+        audio.sfxOn = sfxOn
+        audio.setMusic(musicOn)
+    }
+
+    fun setSfx(on: Boolean) {
+        sfxOn = on
+        audio.sfxOn = on
+        prefs.edit().putBoolean("sfx", on).apply()
+        if (on) audio.play(Sfx.PLACE)
+    }
+
+    fun setMusic(on: Boolean) {
+        musicOn = on
+        audio.setMusic(on)
+        prefs.edit().putBoolean("music", on).apply()
+    }
+
+    override fun onCleared() {
+        audio.release()
     }
 
     val baseTheme: CardTheme get() = Themes.byId(themeId)
@@ -193,7 +224,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onTap(pileId: Int, index: Int) {
         val g = game ?: return
         if (autoRunning || result != null) return
+        val before = g.moves
+        val stock = g.piles[pileId].kind == top.lmdevs.solitaire.engine.PileKind.STOCK
         g.tap(pileId, index)
+        if (g.moves != before) audio.play(if (stock) Sfx.DRAW else Sfx.PLACE)
+        else if (g.message != null) audio.play(Sfx.ERROR)
         afterAction(g)
     }
 
@@ -203,8 +238,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (autoRunning || result != null) return false
         if (!g.moveTo(fromPile, fromIndex, toPile)) {
             toast = g.message
+            if (g.message != null) audio.play(Sfx.ERROR)
             return false
         }
+        audio.play(Sfx.PLACE)
         afterAction(g)
         return true
     }
@@ -218,7 +255,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun undo() {
         val g = game ?: return
         if (autoRunning || result != null) return
-        if (g.undo()) afterAction(g)
+        if (g.undo()) {
+            audio.play(Sfx.UNDO)
+            afterAction(g)
+        }
     }
 
     fun tick() {
@@ -271,6 +311,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .apply()
         statsVersion++
         stuck = false
+        audio.play(Sfx.WIN)
         result = WinResult(
             gained, oldRank, newRank, g.score, g.moves, seconds,
             Random.nextInt(top.lmdevs.solitaire.ui.WinAnimations.COUNT)
