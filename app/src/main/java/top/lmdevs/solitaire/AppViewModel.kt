@@ -16,7 +16,9 @@ import top.lmdevs.solitaire.data.Scoring
 import top.lmdevs.solitaire.engine.Game
 import top.lmdevs.solitaire.engine.GameType
 import top.lmdevs.solitaire.engine.createGame
+import androidx.compose.runtime.mutableStateMapOf
 import top.lmdevs.solitaire.ui.CardTheme
+import top.lmdevs.solitaire.ui.Element
 import top.lmdevs.solitaire.ui.Themes
 import kotlin.random.Random
 
@@ -28,7 +30,8 @@ class WinResult(
     val newRank: Int,
     val score: Int,
     val moves: Int,
-    val seconds: Int
+    val seconds: Int,
+    val animation: Int = 0
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -64,7 +67,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var statsVersion by mutableIntStateOf(0)
 
-    val theme: CardTheme get() = Themes.byId(themeId)
+    /** Per-element theme overrides (element -> theme id); only unlocked themes are ever stored. */
+    private val overrides = mutableStateMapOf<Element, Int>().also { m ->
+        for (e in Element.values()) {
+            val id = prefs.getInt("el_${e.name}", -1)
+            if (id >= 0) m[e] = id
+        }
+    }
+
+    val baseTheme: CardTheme get() = Themes.byId(themeId)
+
+    /** The theme in use: the selected one with any customised elements swapped in. */
+    val theme: CardTheme
+        get() = Themes.resolve(baseTheme, overrides.filterValues { id ->
+            Themes.all.any { it.id == id && isThemeUnlocked(it) }
+        })
+
+    /** Theme id supplying [e], or -1 when it follows the selected theme. */
+    fun elementSource(e: Element): Int = overrides[e] ?: -1
+
+    fun setElement(e: Element, source: CardTheme?) {
+        if (source == null || source.id == themeId) {
+            overrides.remove(e)
+            prefs.edit().remove("el_${e.name}").apply()
+        } else if (isThemeUnlocked(source)) {
+            overrides[e] = source.id
+            prefs.edit().putInt("el_${e.name}", source.id).apply()
+        }
+    }
+
+    fun resetElements() {
+        overrides.clear()
+        val ed = prefs.edit()
+        for (e in Element.values()) ed.remove("el_${e.name}")
+        ed.apply()
+    }
 
     val hasActiveGame: Boolean
         get() {
@@ -160,6 +197,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         afterAction(g)
     }
 
+    /** Drag and drop. Returns true if the move was legal and has been played. */
+    fun onMove(fromPile: Int, fromIndex: Int, toPile: Int): Boolean {
+        val g = game ?: return false
+        if (autoRunning || result != null) return false
+        if (!g.moveTo(fromPile, fromIndex, toPile)) {
+            toast = g.message
+            return false
+        }
+        afterAction(g)
+        return true
+    }
+
     fun clearSelection() {
         val g = game ?: return
         g.clearSelection()
@@ -222,6 +271,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .apply()
         statsVersion++
         stuck = false
-        result = WinResult(gained, oldRank, newRank, g.score, g.moves, seconds)
+        result = WinResult(
+            gained, oldRank, newRank, g.score, g.moves, seconds,
+            Random.nextInt(top.lmdevs.solitaire.ui.WinAnimations.COUNT)
+        )
     }
 }

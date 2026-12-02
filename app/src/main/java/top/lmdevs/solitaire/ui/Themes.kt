@@ -76,4 +76,32 @@ object Themes {
     )
 
     fun byId(id: Int): CardTheme = all.firstOrNull { it.id == id } ?: all[0]
+
+    /**
+     * Builds the theme actually used on screen: [base] with individual elements swapped for the
+     * ones of other themes. [overrides] maps an element to a theme id; unknown ids are ignored.
+     */
+    fun resolve(base: CardTheme, overrides: Map<Element, Int>): CardTheme {
+        fun pick(e: Element): CardTheme = overrides[e]?.let { id -> all.firstOrNull { it.id == id } } ?: base
+        val table = pick(Element.TABLE)
+        val face = pick(Element.FACE)
+        val back = pick(Element.BACK)
+        val suits = pick(Element.SUITS)
+        return CardTheme(
+            id = base.id, name = base.name, minRank = base.minRank,
+            tableTop = table.tableTop, tableBottom = table.tableBottom, slot = table.slot,
+            face = face.face, faceBorder = face.faceBorder,
+            back1 = back.back1, back2 = back.back2, backAccent = back.backAccent, backStyle = back.backStyle,
+            red = suits.red, black = suits.black,
+            accent = base.accent
+        )
+    }
+}
+
+/** The parts of a theme the player can mix and match. */
+enum class Element(val label: String) {
+    TABLE("Background"),
+    FACE("Card faces"),
+    BACK("Card backs"),
+    SUITS("Suit colours")
 }

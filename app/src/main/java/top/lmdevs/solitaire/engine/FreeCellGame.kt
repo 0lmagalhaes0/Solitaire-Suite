@@ -31,20 +31,58 @@ class FreeCellGame(seed: Long) : Game(GameType.FREECELL, seed) {
 
     override fun tap(pileId: Int, index: Int): Boolean {
         message = null
+        selection = null
         val p = piles[pileId]
-        val sel = selection
-        if (sel != null) {
-            if (sel.pileId == pileId && sel.index == index) {
-                val ok = index == p.cards.size - 1 && toFoundation(pileId, FND, 4)
-                selection = null
-                return ok
-            }
-            if (sel.pileId != pileId && tryMove(sel, p)) {
-                selection = null
-                return true
+        if (!canSelect(p, index)) return false
+        return autoMove(p, index)
+    }
+
+    override fun canDrag(pileId: Int, index: Int): Boolean = canSelect(piles[pileId], index)
+
+    override fun moveTo(fromPile: Int, fromIndex: Int, toPile: Int): Boolean {
+        message = null
+        selection = null
+        if (fromPile == toPile || !canSelect(piles[fromPile], fromIndex)) return false
+        return tryMove(Selection(fromPile, fromIndex), piles[toPile])
+    }
+
+    private fun capacity(targetId: Int): Int {
+        var freeCells = 0
+        for (i in 0 until 4) if (piles[FC + i].isEmpty) freeCells++
+        var emptyCols = 0
+        for (i in 0 until 8) if (piles[TAB + i].isEmpty && TAB + i != targetId) emptyCols++
+        return (freeCells + 1) shl emptyCols
+    }
+
+    /** Order: foundation, a column it builds on, an empty column, a free cell. */
+    private fun autoMove(src: Pile, index: Int): Boolean {
+        val sel = Selection(src.id, index)
+        val count = src.cards.size - index
+        val first = src.cards[index]
+        if (count == 1 && toFoundation(src.id, FND, 4)) return true
+        var tooMany = false
+        for (i in 0 until 8) {
+            val t = piles[TAB + i]
+            if (t.id == src.id || t.isEmpty) continue
+            val top = t.top!!
+            if (top.rank == first.rank + 1 && top.isRed != first.isRed) {
+                if (count <= capacity(t.id)) return tryMove(sel, t)
+                tooMany = true
             }
         }
-        selection = if (canSelect(p, index)) Selection(pileId, index) else null
+        if (!(src.kind == PileKind.TABLEAU && index == 0)) {
+            for (i in 0 until 8) {
+                val t = piles[TAB + i]
+                if (t.id == src.id || !t.isEmpty) continue
+                if (count <= capacity(t.id)) return tryMove(sel, t)
+                tooMany = true
+                break
+            }
+        }
+        if (count == 1 && src.kind == PileKind.TABLEAU) {
+            for (i in 0 until 4) if (piles[FC + i].isEmpty) return tryMove(sel, piles[FC + i])
+        }
+        if (tooMany) message = "Not enough free cells to move that many cards"
         return false
     }
 

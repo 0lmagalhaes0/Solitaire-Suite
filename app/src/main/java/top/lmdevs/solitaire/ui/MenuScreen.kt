@@ -161,6 +161,7 @@ fun DialogPanel(content: @Composable () -> Unit) {
             .fillMaxWidth()
             .clip(shape)
             .background(Color(0xFF1C2127))
+            .verticalScroll(rememberScrollState())
             .padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) { content() }

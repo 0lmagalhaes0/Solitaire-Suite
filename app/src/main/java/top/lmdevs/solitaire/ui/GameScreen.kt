@@ -6,7 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,6 +47,13 @@ fun GameScreen(vm: AppViewModel) {
     val ver = vm.version
     val result = vm.result
     var confirm by remember { mutableStateOf<Confirm?>(null) }
+    var showSummary by remember(result) { mutableStateOf(false) }
+    LaunchedEffect(result) {
+        if (result != null) {
+            delay(4500)
+            showSummary = true
+        }
+    }
 
     // game clock
     LaunchedEffect(game, result == null) {
@@ -65,102 +77,125 @@ fun GameScreen(vm: AppViewModel) {
         else -> ""
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            // top bar
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PillButton("‹", accent = th.accent) { vm.goMenu() }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        game.type.title + variantText,
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        Ranks.all[Ranks.indexFor(vm.xp)].name + "  ·  " + vm.xp + " XP",
-                        color = th.accent,
-                        fontSize = 12.sp
-                    )
-                }
-            }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-            // stats
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                Stat("SCORE", game.score.toString())
-                Stat("MOVES", game.moves.toString())
-                Stat("TIME", formatTime(vm.seconds))
-            }
-
-            // board
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                BoardView(
-                    game = game,
-                    version = ver,
-                    theme = th,
-                    onTap = { pile, index -> vm.onTap(pile, index) },
-                    onBackgroundTap = { vm.clearSelection() },
-                    modifier = Modifier.fillMaxSize()
+    val header: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PillButton("‹", accent = th.accent) { vm.goMenu() }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    game.type.title + variantText,
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
                 )
-                if (toast != null) {
-                    Text(
-                        toast,
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 14.dp, start = 24.dp, end = 24.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xE6101418))
-                            .padding(horizontal = 18.dp, vertical = 10.dp)
-                    )
-                }
+                Text(
+                    Ranks.all[Ranks.indexFor(vm.xp)].name + "  ·  " + vm.xp + " XP",
+                    color = th.accent,
+                    fontSize = 12.sp
+                )
             }
+        }
+    }
+    val stats: @Composable () -> Unit = {
+        Stat("SCORE", game.score.toString())
+        Stat("MOVES", game.moves.toString())
+        Stat("TIME", formatTime(vm.seconds))
+    }
+    val actions: @Composable () -> Unit = {
+        PillButton(
+            "Undo",
+            accent = th.accent,
+            primary = true,
+            enabled = game.canUndo && !vm.autoRunning && result == null
+        ) { vm.undo() }
+        PillButton("New", accent = th.accent, enabled = !vm.autoRunning) {
+            if (game.moves > 0 && !game.isWon) confirm = Confirm.NEW else vm.newGame()
+        }
+        PillButton("Restart", accent = th.accent, enabled = !vm.autoRunning) {
+            if (game.moves > 0 && !game.isWon) confirm = Confirm.RESTART else vm.restart()
+        }
+        if (game.canAutoFinish()) {
+            PillButton("Finish", accent = th.accent, primary = true, enabled = !vm.autoRunning) {
+                vm.autoFinish()
+            }
+        }
+    }
+    val board: @Composable (Modifier) -> Unit = { mod ->
+        Box(mod) {
+            BoardView(
+                game = game,
+                version = ver,
+                theme = th,
+                onTap = { pile, index -> vm.onTap(pile, index) },
+                onMove = { from, index, to -> vm.onMove(from, index, to) },
+                onBackgroundTap = { vm.clearSelection() },
+                modifier = Modifier.fillMaxSize()
+            )
+            if (toast != null) {
+                Text(
+                    toast,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp, start = 24.dp, end = 24.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xE6101418))
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                )
+            }
+        }
+    }
 
-            // actions
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-            ) {
-                PillButton(
-                    "Undo",
-                    accent = th.accent,
-                    primary = true,
-                    enabled = game.canUndo && !vm.autoRunning && result == null
-                ) { vm.undo() }
-                PillButton("New", accent = th.accent, enabled = !vm.autoRunning) {
-                    if (game.moves > 0 && !game.isWon) confirm = Confirm.NEW else vm.newGame()
-                }
-                PillButton("Restart", accent = th.accent, enabled = !vm.autoRunning) {
-                    if (game.moves > 0 && !game.isWon) confirm = Confirm.RESTART else vm.restart()
-                }
-                if (game.canAutoFinish()) {
-                    PillButton("Finish", accent = th.accent, primary = true, enabled = !vm.autoRunning) {
-                        vm.autoFinish()
+    Box(Modifier.fillMaxSize()) {
+        if (landscape) {
+            Row(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .width(168.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    header()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column { Stat("SCORE", game.score.toString()); Stat("MOVES", game.moves.toString()) }
+                        Stat("TIME", formatTime(vm.seconds))
                     }
+                    actions()
                 }
+                board(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) { header() }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) { stats() }
+                board(Modifier.weight(1f).fillMaxWidth())
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                ) { actions() }
             }
         }
 
         if (result != null) {
-            Confetti(
-                colors = listOf(th.accent, Color.White, th.red, Color(0xFF64B5F6), Color(0xFF81C784)),
-                modifier = Modifier.fillMaxSize()
+            WinCelebration(
+                kind = result.animation,
+                th = th,
+                modifier = Modifier.fillMaxSize(),
+                onTap = { showSummary = true }
             )
         }
     }
@@ -195,7 +230,7 @@ fun GameScreen(vm: AppViewModel) {
         }
     }
 
-    if (result != null) {
+    if (result != null && showSummary) {
         Dialog(onDismissRequest = {}) {
             DialogPanel {
                 Text("You won!", color = th.accent, fontSize = 30.sp, fontWeight = FontWeight.Black)

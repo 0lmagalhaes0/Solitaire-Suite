@@ -72,6 +72,16 @@ class TriPeaksGame(seed: Long) : Game(GameType.TRIPEAKS, seed) {
             return true
         }
 
+    override fun canDrag(pileId: Int, index: Int): Boolean {
+        val p = piles[pileId]
+        return p.kind == PileKind.PEAK && p.top?.faceUp == true
+    }
+
+    override fun moveTo(fromPile: Int, fromIndex: Int, toPile: Int): Boolean {
+        if (toPile != WASTE_ID || !canDrag(fromPile, fromIndex)) return false
+        return tap(fromPile, fromIndex)
+    }
+
     override fun tap(pileId: Int, index: Int): Boolean {
         message = null
         selection = null

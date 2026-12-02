@@ -26,7 +26,8 @@ class SpiderGame(seed: Long, val suitCount: Int) : Game(GameType.SPIDER, seed) {
         }
         val copies = 8 / suits.size
         val deck = ArrayList<Card>(104)
-        for (k in 0 until copies) for (s in suits) for (r in 1..13) deck.add(Card(r, s))
+        var uid = 0
+        for (k in 0 until copies) for (s in suits) for (r in 1..13) deck.add(Card(r, s, false, uid++))
         deck.shuffle(Random(seed))
 
         for (c in 0 until 10) {
@@ -49,24 +50,50 @@ class SpiderGame(seed: Long, val suitCount: Int) : Game(GameType.SPIDER, seed) {
 
     override fun tap(pileId: Int, index: Int): Boolean {
         message = null
+        selection = null
         val p = piles[pileId]
-        if (p.kind == PileKind.STOCK) {
-            selection = null
-            return dealRow()
-        }
-        val sel = selection
-        if (sel != null) {
-            if (sel.pileId == pileId && sel.index == index) {
-                selection = null
-                return false
+        if (p.kind == PileKind.STOCK) return dealRow()
+        if (!canDrag(pileId, index)) return false
+        return autoMove(p, index)
+    }
+
+    override fun canDrag(pileId: Int, index: Int): Boolean {
+        val p = piles[pileId]
+        return p.kind == PileKind.TABLEAU && canSelect(p, index)
+    }
+
+    override fun moveTo(fromPile: Int, fromIndex: Int, toPile: Int): Boolean {
+        message = null
+        selection = null
+        if (fromPile == toPile || !canDrag(fromPile, fromIndex)) return false
+        val dst = piles[toPile]
+        if (dst.kind != PileKind.TABLEAU) return false
+        return tryMove(Selection(fromPile, fromIndex), dst)
+    }
+
+    /** Prefers same-suit builds, then builds that reveal a hidden card, then an empty column. */
+    private fun autoMove(src: Pile, index: Int): Boolean {
+        val first = src.cards[index]
+        val reveals = index > 0 && !src.cards[index - 1].faceUp
+        var best: Pile? = null
+        var bestScore = -1
+        for (i in 0 until 10) {
+            val t = piles[TAB + i]
+            if (t.id == src.id) continue
+            val sc: Int
+            if (t.isEmpty) {
+                if (index == 0) continue
+                sc = 0
+            } else {
+                if (t.top!!.rank != first.rank + 1) continue
+                sc = 2 + (if (t.top!!.suit == first.suit) 4 else 0) + (if (reveals) 1 else 0)
             }
-            if (p.kind == PileKind.TABLEAU && sel.pileId != pileId && tryMove(sel, p)) {
-                selection = null
-                return true
+            if (sc > bestScore) {
+                best = t
+                bestScore = sc
             }
         }
-        selection = if (p.kind == PileKind.TABLEAU && canSelect(p, index)) Selection(pileId, index) else null
-        return false
+        return best != null && tryMove(Selection(src.id, index), best)
     }
 
     private fun canSelect(p: Pile, index: Int): Boolean {

@@ -50,7 +50,12 @@ class EngineTest {
                 val rnd = Random(seed)
                 repeat(400) {
                     val p = g.piles[rnd.nextInt(g.piles.size)]
-                    g.tap(p.id, rnd.nextInt(-1, p.cards.size))
+                    if (rnd.nextBoolean()) {
+                        g.tap(p.id, rnd.nextInt(-1, p.cards.size))
+                    } else {
+                        val to = g.piles[rnd.nextInt(g.piles.size)]
+                        if (p.cards.isNotEmpty()) g.moveTo(p.id, rnd.nextInt(p.cards.size), to.id)
+                    }
                     assertEquals(total, total(g))
                 }
                 while (g.undo()) { /* undo everything */ }

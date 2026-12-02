@@ -41,28 +41,47 @@ class KlondikeGame(seed: Long, val drawCount: Int) : Game(GameType.KLONDIKE, see
 
     override fun tap(pileId: Int, index: Int): Boolean {
         message = null
+        selection = null
         val p = piles[pileId]
-        if (p.kind == PileKind.STOCK) {
-            selection = null
-            return drawFromStock()
-        }
-        val sel = selection
-        if (sel != null) {
-            if (sel.pileId == pileId && sel.index == index) {
-                // second tap on the selected card: send it home if it fits
-                val ok = index == p.cards.size - 1 && toFoundation(pileId, FND, 4)
-                selection = null
-                return ok
+        if (p.kind == PileKind.STOCK) return drawFromStock()
+        if (!canSelect(p, index)) return false
+        return autoMove(p, index)
+    }
+
+    override fun canDrag(pileId: Int, index: Int): Boolean = canSelect(piles[pileId], index)
+
+    override fun moveTo(fromPile: Int, fromIndex: Int, toPile: Int): Boolean {
+        message = null
+        selection = null
+        if (fromPile == toPile) return false
+        val src = piles[fromPile]
+        val dst = piles[toPile]
+        if (!canSelect(src, fromIndex)) return false
+        if (dst.kind != PileKind.FOUNDATION && dst.kind != PileKind.TABLEAU) return false
+        return tryMove(Selection(fromPile, fromIndex), dst)
+    }
+
+    /** Foundation first, then the tableau pile where the card fits best. */
+    private fun autoMove(src: Pile, index: Int): Boolean {
+        val sel = Selection(src.id, index)
+        if (src.cards.size - index == 1 && src.kind != PileKind.FOUNDATION && toFoundation(src.id, FND, 4)) return true
+        val first = src.cards[index]
+        val reveals = src.kind == PileKind.TABLEAU && index > 0 && !src.cards[index - 1].faceUp
+        var best: Pile? = null
+        var bestScore = -1
+        for (i in 0 until 7) {
+            val t = piles[TAB + i]
+            if (t.id == src.id) continue
+            val ok = if (t.isEmpty) first.rank == 13 && !(src.kind == PileKind.TABLEAU && index == 0)
+            else t.top!!.faceUp && t.top!!.isRed != first.isRed && t.top!!.rank == first.rank + 1
+            if (!ok) continue
+            val sc = (if (t.isEmpty) 0 else 2) + (if (reveals) 1 else 0)
+            if (sc > bestScore) {
+                best = t
+                bestScore = sc
             }
-            if ((p.kind == PileKind.FOUNDATION || p.kind == PileKind.TABLEAU) && sel.pileId != pileId) {
-                if (tryMove(sel, p)) {
-                    selection = null
-                    return true
-                }
-            }
         }
-        selection = if (canSelect(p, index)) Selection(pileId, index) else null
-        return false
+        return best != null && tryMove(sel, best)
     }
 
     private fun canSelect(p: Pile, index: Int): Boolean {

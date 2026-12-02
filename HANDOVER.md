@@ -51,7 +51,8 @@ GitHub Actions endpoints (secrets, workflow runs) are blocked from sessions; do 
    (allow "install unknown apps" for their browser or file manager).
 
 ## Known design decisions (don't undo without reason)
-* Portrait only; `configChanges` handled in the manifest so the game survives rotation/theme changes. An unfinished game is lost if the app process is killed.
+* Auto-rotation (portrait + landscape); `configChanges` handled in the manifest so the game survives rotation. Landscape uses a side panel. An unfinished game is lost if the app process is killed.
 * Themes unlock by rank (Sunset rank 3, Ocean 4, Kraft 5, Neon 6; ranks are numbered from 1).
-* Tap a card to select, tap a destination to move; tapping the selected card again sends it to a foundation if possible.
+* Tap a card to play it to the best destination (foundation, then best tableau/cell); or drag it. Cards slide and flip (`CardAnimator` in `BoardView.kt`, keyed by `Card.uid`).
+* Five random win animations in `WinAnimations.kt`. Themes can be customised per element (background, faces, backs, suit colours) using unlocked themes only.
 * `removeLast()`/`removeFirst()` are avoided on purpose (they crash on Android < 15 with JDK 21 stdlib). Use `removeAt`.

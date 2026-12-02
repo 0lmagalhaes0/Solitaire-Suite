@@ -6,7 +6,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,7 +42,9 @@ import top.lmdevs.solitaire.engine.Game
 import top.lmdevs.solitaire.engine.GameType
 import top.lmdevs.solitaire.engine.Pile
 import top.lmdevs.solitaire.engine.PileKind
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 // ------------------------------------------------------------------ suit shapes
 
@@ -118,22 +125,41 @@ class BoardLayout(
         }
         return null
     }
+
+    /** The whole area a pile occupies (slot plus every card), used as a drop zone. */
+    fun zone(pi: Int): Rect {
+        var r = slots[pi]
+        for (c in cards[pi]) r = Rect(min(r.left, c.left), min(r.top, c.top), max(r.right, c.right), max(r.bottom, c.bottom))
+        return r
+    }
 }
 
 fun computeLayout(game: Game, w: Float, h: Float, d: Float): BoardLayout {
     val margin = 6f * d
-    val pitch = (w - 2f * margin) / game.cols
-    val cw = pitch * 0.9f
-    val ch = cw * 1.42f
     val top = 8f * d
     val bottomPad = 8f * d
+
+    // Fit the board to both width and height, so it also works in landscape.
+    var maxY = 0f
+    var hasFan = false
+    for (p in game.piles) {
+        maxY = max(maxY, p.slot.y)
+        if (p.slot.fan == Fan.DOWN) hasFan = true
+    }
+    val rows = maxY + 1f + (if (hasFan) 2.4f else 0f)
+    val pitchW = (w - 2f * margin) / game.cols
+    val pitchH = ((h - top - bottomPad) / rows) / (0.9f * 1.42f)
+    val pitch = max(1f, min(pitchW, pitchH))
+    val xBase = (w - pitch * game.cols) / 2f
+    val cw = pitch * 0.9f
+    val ch = cw * 1.42f
     val gapX = (pitch - cw) / 2f
 
     val slotRects = ArrayList<Rect>()
     val cardRects = ArrayList<List<Rect>>()
     for (p in game.piles) {
         val s = p.slot
-        val x0 = margin + s.x * pitch + gapX
+        val x0 = xBase + s.x * pitch + gapX
         val y0 = top + s.y * ch
         slotRects.add(Rect(x0, y0, x0 + cw, y0 + ch))
         val n = p.cards.size
@@ -143,7 +169,7 @@ fun computeLayout(game: Game, w: Float, h: Float, d: Float): BoardLayout {
                 for (i in 0 until n) list.add(Rect(x0, y0, x0 + cw, y0 + ch))
             }
             Fan.RIGHT -> {
-                val step = cw * 0.24f
+                val step = cw * 0.30f
                 val firstShown = max(0, n - s.window)
                 for (i in 0 until n) {
                     val k = max(0, i - firstShown)
@@ -156,7 +182,7 @@ fun computeLayout(game: Game, w: Float, h: Float, d: Float): BoardLayout {
                 val steps = FloatArray(n)
                 var total = 0f
                 for (i in 0 until n - 1) {
-                    steps[i] = if (p.cards[i].faceUp) ch * 0.26f else ch * 0.11f
+                    steps[i] = if (p.cards[i].faceUp) ch * 0.32f else ch * 0.12f
                     total += steps[i]
                 }
                 var scale = 1f
@@ -183,6 +209,120 @@ fun computeLayout(game: Game, w: Float, h: Float, d: Float): BoardLayout {
     return BoardLayout(cw, ch, cardRects, slotRects)
 }
 
+// ------------------------------------------------------------------ animation
+
+private const val MOVE_MS = 240f
+private const val STAGGER_MS = 55f
+
+private class Snap(val left: Float, val top: Float, val faceUp: Boolean, val pile: Int)
+
+private class Anim(
+    val fromX: Float, val fromY: Float,
+    val toX: Float, val toY: Float,
+    val start: Long, val delayMs: Float,
+    val flips: Boolean, val oldFace: Boolean
+)
+
+/** What to draw for one card at one moment. */
+private class Frame(val rect: Rect, val faceUp: Boolean, val scaleX: Float, val flying: Boolean, val start: Long)
+
+/**
+ * Tracks where every card (by uid) was drawn last and slides / flips it to its new place
+ * whenever the game state changes.
+ */
+private class CardAnimator {
+    private val last = HashMap<Int, Snap>()
+    private val anims = HashMap<Int, Anim>()
+    private var gameRef: Game? = null
+    private var sizeKey = IntSize.Zero
+
+    private fun ease(t: Float): Float {
+        val u = 1f - t
+        return 1f - u * u * u
+    }
+
+    private fun progress(a: Anim, now: Long): Float =
+        (((now - a.start) / 1_000_000f - a.delayMs) / MOVE_MS).coerceIn(0f, 1f)
+
+    private fun currentPos(uid: Int, now: Long): Pair<Float, Float>? {
+        val a = anims[uid]
+        if (a != null) {
+            val e = ease(progress(a, now))
+            return Pair(a.fromX + (a.toX - a.fromX) * e, a.fromY + (a.toY - a.fromY) * e)
+        }
+        val s = last[uid] ?: return null
+        return Pair(s.left, s.top)
+    }
+
+    fun sync(game: Game, layout: BoardLayout, size: IntSize, now: Long) {
+        val reset = game !== gameRef || size != sizeKey
+        gameRef = game
+        sizeKey = size
+        if (reset) {
+            anims.clear()
+            last.clear()
+        }
+        var order = 0
+        val next = HashMap<Int, Snap>()
+        for (p in game.piles) {
+            val rects = layout.cards[p.id]
+            for (i in p.cards.indices) {
+                val c = p.cards[i]
+                val r = rects[i]
+                val prev = last[c.uid]
+                if (prev != null) {
+                    val moved = abs(prev.left - r.left) > 0.5f || abs(prev.top - r.top) > 0.5f
+                    val flipped = prev.faceUp != c.faceUp
+                    if (moved || flipped) {
+                        val from = currentPos(c.uid, now) ?: Pair(prev.left, prev.top)
+                        val fromStock = game.piles[prev.pile].kind == PileKind.STOCK && game.type == GameType.SPIDER
+                        val delay = if (fromStock && moved) (order++) * STAGGER_MS else 0f
+                        anims[c.uid] = Anim(from.first, from.second, r.left, r.top, now, delay, flipped, prev.faceUp)
+                    }
+                }
+                next[c.uid] = Snap(r.left, r.top, c.faceUp, p.id)
+            }
+        }
+        last.clear()
+        last.putAll(next)
+    }
+
+    /** Pretend the card was last seen at the given spot (used after a drag, so it glides from there). */
+    fun placeAt(uid: Int, left: Float, top: Float) {
+        val s = last[uid] ?: return
+        anims.remove(uid)
+        last[uid] = Snap(left, top, s.faceUp, s.pile)
+    }
+
+    fun hasActive(now: Long): Boolean {
+        val it = anims.entries.iterator()
+        var active = false
+        while (it.hasNext()) {
+            val a = it.next().value
+            if ((now - a.start) / 1_000_000f < a.delayMs + MOVE_MS) active = true else it.remove()
+        }
+        return active
+    }
+
+    fun frame(uid: Int, target: Rect, faceUp: Boolean, now: Long): Frame {
+        val a = anims[uid] ?: return Frame(target, faceUp, 1f, false, 0L)
+        val t = progress(a, now)
+        if (t >= 1f) return Frame(target, faceUp, 1f, false, 0L)
+        val e = ease(t)
+        val x = a.fromX + (a.toX - a.fromX) * e
+        val y = a.fromY + (a.toY - a.fromY) * e
+        var face = faceUp
+        var sx = 1f
+        if (a.flips) {
+            sx = abs(1f - 2f * t).coerceAtLeast(0.02f)
+            face = if (t < 0.5f) a.oldFace else faceUp
+        }
+        return Frame(Rect(x, y, x + target.width, y + target.height), face, sx, true, a.start)
+    }
+}
+
+private class DragState(val pile: Int, val index: Int, val grab: Offset, val pos: Offset)
+
 // ------------------------------------------------------------------ composable
 
 @Composable
@@ -191,17 +331,59 @@ fun BoardView(
     version: Int,
     theme: CardTheme,
     onTap: (Int, Int) -> Unit,
+    onMove: (Int, Int, Int) -> Boolean,
     onBackgroundTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val d = LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
+    val animator = remember { CardAnimator() }
+    var tick by remember { mutableLongStateOf(0L) }
+    var kick by remember { mutableIntStateOf(0) }
+    var drag by remember { mutableStateOf<DragState?>(null) }
+
     val layout = remember(game, version, size) {
-        computeLayout(game, size.width.toFloat(), size.height.toFloat(), d)
+        val l = computeLayout(game, size.width.toFloat(), size.height.toFloat(), d)
+        animator.sync(game, l, size, System.nanoTime())
+        l
+    }
+    LaunchedEffect(layout, kick) {
+        while (true) {
+            withFrameNanos { tick = it }
+            if (!animator.hasActive(System.nanoTime())) break
+        }
     }
     val paint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
     }
+
+    fun finishDrag() {
+        val dg = drag ?: return
+        drag = null
+        val src = layout.cards[dg.pile]
+        if (dg.index >= src.size) return
+        val base = src[dg.index]
+        val dx = dg.pos.x - dg.grab.x - base.left
+        val dy = dg.pos.y - dg.grab.y - base.top
+        for (i in dg.index until src.size) {
+            animator.placeAt(game.piles[dg.pile].cards[i].uid, src[i].left + dx, src[i].top + dy)
+        }
+        val moving = Rect(base.left + dx, base.top + dy, base.right + dx, base.bottom + dy)
+        val cands = ArrayList<Pair<Int, Float>>()
+        for (q in game.piles.indices) {
+            if (q == dg.pile || game.piles[q].kind == PileKind.PEAK && game.type != GameType.TRIPEAKS) continue
+            val z = layout.zone(q)
+            val w = min(moving.right, z.right) - max(moving.left, z.left)
+            val h = min(moving.bottom, z.bottom) - max(moving.top, z.top)
+            if (w > 0f && h > 0f && w * h > 0.08f * layout.cardW * layout.cardH) cands.add(Pair(q, w * h))
+        }
+        cands.sortByDescending { it.second }
+        for (c in cands) if (onMove(dg.pile, dg.index, c.first)) return
+        // nothing accepted the card: glide it back
+        animator.sync(game, layout, size, System.nanoTime())
+        kick++
+    }
+
     Canvas(
         modifier
             .onSizeChanged { size = it }
@@ -211,8 +393,29 @@ fun BoardView(
                     if (hit != null) onTap(hit.first, hit.second) else onBackgroundTap()
                 }
             }
+            .pointerInput(layout) {
+                detectDragGestures(
+                    onDragStart = { off ->
+                        val hit = layout.hit(game, off)
+                        if (hit != null && hit.second >= 0 && game.canDrag(hit.first, hit.second)) {
+                            val r = layout.cards[hit.first][hit.second]
+                            drag = DragState(hit.first, hit.second, off - r.topLeft, off)
+                        }
+                    },
+                    onDrag = { change, amount ->
+                        val dg = drag
+                        if (dg != null) {
+                            change.consume()
+                            drag = DragState(dg.pile, dg.index, dg.grab, dg.pos + amount)
+                        }
+                    },
+                    onDragEnd = { finishDrag() },
+                    onDragCancel = { drag = null }
+                )
+            }
     ) {
-        drawBoard(game, layout, theme, paint, d)
+        tick.let { }
+        drawBoard(game, layout, theme, paint, d, animator, System.nanoTime(), drag)
     }
 }
 
@@ -226,7 +429,10 @@ private fun rankLabel(r: Int): String = when (r) {
     else -> r.toString()
 }
 
-private fun DrawScope.drawBoard(game: Game, lay: BoardLayout, th: CardTheme, paint: Paint, d: Float) {
+private fun DrawScope.drawBoard(
+    game: Game, lay: BoardLayout, th: CardTheme, paint: Paint, d: Float,
+    anim: CardAnimator, now: Long, drag: DragState?
+) {
     val sel = game.selection
 
     for (p in game.piles) {
@@ -234,18 +440,24 @@ private fun DrawScope.drawBoard(game: Game, lay: BoardLayout, th: CardTheme, pai
         drawSlot(lay.slots[p.id], p, game, th, paint, d)
     }
 
+    class Fly(val card: Card, val f: Frame, val selected: Boolean)
+    val flying = ArrayList<Fly>()
+
     for (p in game.piles) {
         val rects = lay.cards[p.id]
         val n = p.cards.size
         if (n == 0) continue
         val from = when (p.slot.fan) {
-            Fan.NONE -> n - 1
-            Fan.RIGHT -> max(0, n - p.slot.window)
+            Fan.NONE -> max(0, n - 2)
+            Fan.RIGHT -> max(0, n - p.slot.window - 1)
             Fan.DOWN -> 0
         }
         for (i in from until n) {
+            if (drag != null && drag.pile == p.id && i >= drag.index) continue
+            val c = p.cards[i]
             val selected = sel != null && sel.pileId == p.id && i >= sel.index
-            drawCard(rects[i], p.cards[i], th, paint, d, selected)
+            val f = anim.frame(c.uid, rects[i], c.faceUp, now)
+            if (f.flying) flying.add(Fly(c, f, selected)) else drawCardFrame(f, c, th, paint, d, selected)
         }
         if (p.kind == PileKind.STOCK) {
             val count = when (game.type) {
@@ -255,6 +467,38 @@ private fun DrawScope.drawBoard(game: Game, lay: BoardLayout, th: CardTheme, pai
             }
             if (count > 0) drawBadge(rects[n - 1], count.toString(), paint)
         }
+    }
+    flying.sortBy { it.f.start }
+    for (fl in flying) drawCardFrame(fl.f, fl.card, th, paint, d, fl.selected)
+
+    if (drag != null) {
+        val p = game.piles[drag.pile]
+        val rects = lay.cards[drag.pile]
+        if (drag.index < rects.size) {
+            val base = rects[drag.index]
+            val dx = drag.pos.x - drag.grab.x - base.left
+            val dy = drag.pos.y - drag.grab.y - base.top
+            for (i in drag.index until p.cards.size) {
+                val r = rects[i].translate(dx, dy)
+                // lifted shadow
+                drawRoundRect(
+                    Color(0x44000000), Offset(r.left + 3f * d, r.top + 6f * d), r.size,
+                    CornerRadius(r.width * 0.12f)
+                )
+                drawCard(r, p.cards[i], th, paint, d, false)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawCardFrame(f: Frame, c: Card, th: CardTheme, paint: Paint, d: Float, selected: Boolean) {
+    val shown = c.copy(faceUp = f.faceUp)
+    if (f.scaleX < 0.999f) {
+        scale(scaleX = f.scaleX, scaleY = 1f, pivot = f.rect.center) {
+            drawCard(f.rect, shown, th, paint, d, selected)
+        }
+    } else {
+        drawCard(f.rect, shown, th, paint, d, selected)
     }
 }
 
@@ -297,7 +541,7 @@ private fun DrawScope.drawSlot(r: Rect, p: Pile, game: Game, th: CardTheme, pain
     }
 }
 
-private fun DrawScope.drawCard(r: Rect, c: Card, th: CardTheme, paint: Paint, d: Float, selected: Boolean) {
+internal fun DrawScope.drawCard(r: Rect, c: Card, th: CardTheme, paint: Paint, d: Float, selected: Boolean) {
     if (c.faceUp) drawFace(r, c, th, paint, d) else drawBack(r, th, d)
     if (selected) {
         val cr = CornerRadius(r.width * 0.12f)
@@ -316,35 +560,36 @@ internal fun DrawScope.drawFace(r: Rect, c: Card, th: CardTheme, paint: Paint, d
     val col = if (c.isRed) th.red else th.black
     val label = rankLabel(c.rank)
     val nc = drawContext.canvas.nativeCanvas
-    val ts = w * (if (c.rank == 10) 0.30f else 0.34f)
+    // large corner index: rank and suit side by side so it stays readable on fanned cards
+    val ts = w * (if (c.rank == 10) 0.38f else 0.44f)
     paint.color = col.toArgb()
     paint.textSize = ts
     paint.textAlign = Paint.Align.LEFT
-    val tx = r.left + w * 0.09f
-    val base = r.top + w * 0.07f + ts * 0.74f
+    val tx = r.left + w * 0.07f
+    val base = r.top + w * 0.05f + ts * 0.74f
     nc.drawText(label, tx, base, paint)
     val tw = paint.measureText(label)
-    val ss = ts * 0.78f
-    drawSuit(c.suit, tx + tw + w * 0.04f, base - ss * 0.9f, ss, col)
+    val ss = w * 0.34f
+    drawSuit(c.suit, tx + tw + w * 0.03f, base - ss * 0.88f, ss, col)
 
     val cx = r.center.x
     if (c.rank >= 11) {
-        val ix = r.left + w * 0.16f
-        val iy = r.top + r.height * 0.36f
-        val iw = w * 0.68f
-        val ih = r.height * 0.54f
+        val ix = r.left + w * 0.14f
+        val iy = r.top + r.height * 0.40f
+        val iw = w * 0.72f
+        val ih = r.height * 0.50f
         val ir = CornerRadius(w * 0.06f)
         drawRoundRect(col.copy(alpha = 0.08f), Offset(ix, iy), Size(iw, ih), ir)
         drawRoundRect(col.copy(alpha = 0.55f), Offset(ix, iy), Size(iw, ih), ir, style = Stroke(1f * d))
-        val s2 = w * 0.28f
-        drawSuit(c.suit, cx - s2 / 2f, iy + w * 0.06f, s2, col)
+        val s2 = w * 0.34f
+        drawSuit(c.suit, cx - s2 / 2f, iy + w * 0.05f, s2, col)
         paint.color = col.toArgb()
-        paint.textSize = w * 0.36f
+        paint.textSize = w * 0.42f
         paint.textAlign = Paint.Align.CENTER
         nc.drawText(label, cx, iy + ih - w * 0.07f, paint)
     } else {
-        val s = if (c.rank == 1) w * 0.62f else w * 0.5f
-        drawSuit(c.suit, cx - s / 2f, r.top + r.height * 0.66f - s / 2f, s, col)
+        val s = if (c.rank == 1) w * 0.72f else w * 0.58f
+        drawSuit(c.suit, cx - s / 2f, r.top + r.height * 0.68f - s / 2f, s, col)
     }
 }
 

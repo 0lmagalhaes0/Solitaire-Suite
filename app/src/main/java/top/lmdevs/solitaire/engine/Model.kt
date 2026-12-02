@@ -8,7 +8,8 @@ enum class GameType(val title: String) {
 }
 
 /** suit: 0 = spades, 1 = hearts, 2 = diamonds, 3 = clubs. rank: 1 (ace) .. 13 (king). */
-data class Card(val rank: Int, val suit: Int, val faceUp: Boolean = false) {
+/** [uid] identifies a physical card (Spider has duplicates), so the UI can animate it between piles. */
+data class Card(val rank: Int, val suit: Int, val faceUp: Boolean = false, val uid: Int = 0) {
     val isRed: Boolean get() = suit == 1 || suit == 2
     fun up(): Card = if (faceUp) this else copy(faceUp = true)
     fun down(): Card = if (!faceUp) this else copy(faceUp = false)

@@ -6,6 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,7 +55,7 @@ fun ThemeScreen(vm: AppViewModel) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "Rank up to unlock more.",
+            "Rank up to unlock more themes.",
             color = Color.White.copy(alpha = 0.65f),
             fontSize = 13.sp
         )
@@ -95,6 +97,80 @@ fun ThemeScreen(vm: AppViewModel) {
                 if (!unlocked) Text("🔒", fontSize = 20.sp)
             }
             Spacer(Modifier.height(12.dp))
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Customise",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            PillButton("Reset", accent = current.accent) { vm.resetElements() }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Mix elements from any theme you have unlocked.",
+            color = Color.White.copy(alpha = 0.65f),
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(12.dp))
+        val unlockedThemes = Themes.all.filter { vm.isThemeUnlocked(it) }
+        for (e in Element.values()) {
+            Text(e.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            val src = vm.elementSource(e)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                for (t in unlockedThemes) {
+                    val chosen = if (src < 0) t.id == vm.baseTheme.id else t.id == src
+                    val shape = RoundedCornerShape(14.dp)
+                    Column(
+                        Modifier
+                            .clip(shape)
+                            .border(if (chosen) 2.dp else 1.dp, if (chosen) current.accent else Color(0x33FFFFFF), shape)
+                            .clickable { vm.setElement(e, t) }
+                            .padding(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        ElementChip(e, t)
+                        Spacer(Modifier.height(4.dp))
+                        Text(t.name, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun ElementChip(e: Element, t: CardTheme) {
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD } }
+    val d = LocalDensity.current.density
+    Canvas(Modifier.size(width = 64.dp, height = 56.dp).clip(RoundedCornerShape(10.dp))) {
+        val cw = size.height * 0.56f
+        val ch = cw * 1.42f
+        val r = Rect((size.width - cw) / 2f, (size.height - ch) / 2f, (size.width + cw) / 2f, (size.height + ch) / 2f)
+        when (e) {
+            Element.TABLE -> drawRect(Brush.verticalGradient(listOf(t.tableTop, t.tableBottom)))
+            Element.FACE -> {
+                drawRect(Color(0xFF30343A))
+                drawFace(r, Card(1, 0, true), t, paint, d)
+            }
+            Element.BACK -> {
+                drawRect(Color(0xFF30343A))
+                drawBack(r, t, d)
+            }
+            Element.SUITS -> {
+                drawRect(t.face)
+                drawSuit(1, size.width * 0.12f, size.height * 0.28f, size.height * 0.44f, t.red)
+                drawSuit(0, size.width * 0.54f, size.height * 0.28f, size.height * 0.44f, t.black)
+            }
         }
     }
 }

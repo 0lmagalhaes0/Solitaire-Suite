@@ -67,8 +67,17 @@ abstract class Game(val type: GameType, val seed: Long) {
 
     abstract val isWon: Boolean
 
-    /** Handles a tap. [index] is the tapped card inside the pile, or -1 for an empty pile. */
+    /**
+     * Handles a tap. [index] is the tapped card inside the pile, or -1 for an empty pile.
+     * A tap on a movable card plays it to the best available destination.
+     */
     abstract fun tap(pileId: Int, index: Int): Boolean
+
+    /** Drag and drop: moves card [fromIndex] (and everything on top of it) to [toPile] if legal. */
+    abstract fun moveTo(fromPile: Int, fromIndex: Int, toPile: Int): Boolean
+
+    /** True if the card at [index] may be picked up and dragged. */
+    abstract fun canDrag(pileId: Int, index: Int): Boolean
 
     open fun isStuck(): Boolean = false
     open fun canAutoFinish(): Boolean = false
@@ -78,7 +87,7 @@ abstract class Game(val type: GameType, val seed: Long) {
 
     protected fun standardDeck(): MutableList<Card> {
         val l = ArrayList<Card>(52)
-        for (s in 0..3) for (r in 1..13) l.add(Card(r, s))
+        for (s in 0..3) for (r in 1..13) l.add(Card(r, s, false, s * 13 + r))
         return l
     }
 
