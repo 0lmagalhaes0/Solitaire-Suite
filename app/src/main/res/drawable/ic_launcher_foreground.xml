@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- back card (gold) -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-16">
+        <path
+            android:fillColor="#FFF2C14E"
+            android:pathData="M42,31H66A4,4 0,0 1,70 35V73A4,4 0,0 1,66 77H42A4,4 0,0 1,38 73V35A4,4 0,0 1,42 31Z" />
+        <path
+            android:fillColor="#33000000"
+            android:pathData="M42,31H66A4,4 0,0 1,70 35V38H38V35A4,4 0,0 1,42 31Z" />
+    </group>
+    <!-- front card (white) with spade -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="8">
+        <path
+            android:fillColor="#26000000"
+            android:pathData="M42,32.5H66A4,4 0,0 1,70 36.5V74.5A4,4 0,0 1,66 78.5H42A4,4 0,0 1,38 74.5V36.5A4,4 0,0 1,42 32.5Z" />
+        <path
+            android:fillColor="#FFFFFDF7"
+            android:pathData="M42,31H66A4,4 0,0 1,70 35V73A4,4 0,0 1,66 77H42A4,4 0,0 1,38 73V35A4,4 0,0 1,42 31Z" />
+        <path
+            android:fillColor="#FF1A1A1A"
+            android:pathData="M54,38.78C54,38.78 42.3,49.7 42.3,54.12C42.3,58.28 48.8,59.84 52.7,56.2C52.7,60.1 51.4,61.92 48.8,63.22L59.2,63.22C56.6,61.92 55.3,60.1 55.3,56.2C59.2,59.84 65.7,58.28 65.7,54.12C65.7,49.7 54,38.78 54,38.78Z" />
+        <!-- small red heart index in the corner -->
+        <path
+            android:fillColor="#FFD32F2F"
+            android:pathData="M45.5,40.8C45.5,40.8 42.4,38.7 42.4,36.6C42.4,35.3 43.4,34.7 44.1,34.7C44.8,34.7 45.3,35.1 45.5,35.8C45.7,35.1 46.2,34.7 46.9,34.7C47.6,34.7 48.6,35.3 48.6,36.6C48.6,38.7 45.5,40.8 45.5,40.8Z" />
+    </group>
+</vector>

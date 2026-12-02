@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+# signing secrets: keep these private and backed up elsewhere
+keystore.properties
+keystore/*.jks
+keystore/*.keystore

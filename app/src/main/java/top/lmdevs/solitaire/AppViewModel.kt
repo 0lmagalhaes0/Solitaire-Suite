@@ -1,0 +1,227 @@
+package top.lmdevs.solitaire
+
+import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import top.lmdevs.solitaire.data.Ranks
+import top.lmdevs.solitaire.data.Scoring
+import top.lmdevs.solitaire.engine.Game
+import top.lmdevs.solitaire.engine.GameType
+import top.lmdevs.solitaire.engine.createGame
+import top.lmdevs.solitaire.ui.CardTheme
+import top.lmdevs.solitaire.ui.Themes
+import kotlin.random.Random
+
+enum class Screen { MENU, GAME, THEMES }
+
+class WinResult(
+    val xpGained: Int,
+    val oldRank: Int,
+    val newRank: Int,
+    val score: Int,
+    val moves: Int,
+    val seconds: Int
+)
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val prefs: SharedPreferences =
+        app.getSharedPreferences("solitaire_prefs", Context.MODE_PRIVATE)
+
+    var screen by mutableStateOf(Screen.MENU)
+        private set
+    var game by mutableStateOf<Game?>(null)
+        private set
+
+    /** Bumped after every change of the (non-observable) game object to trigger redraws. */
+    var version by mutableIntStateOf(0)
+        private set
+    var seconds by mutableIntStateOf(0)
+        private set
+    var xp by mutableIntStateOf(prefs.getInt("xp", 0))
+        private set
+    var themeId by mutableIntStateOf(prefs.getInt("theme", 0))
+        private set
+    var klondikeDraw3 by mutableStateOf(prefs.getBoolean("draw3", false))
+        private set
+    var spiderSuits by mutableIntStateOf(prefs.getInt("spider", 1))
+        private set
+    var result by mutableStateOf<WinResult?>(null)
+        private set
+    var stuck by mutableStateOf(false)
+        private set
+    var toast by mutableStateOf<String?>(null)
+        private set
+    var autoRunning by mutableStateOf(false)
+        private set
+    private var statsVersion by mutableIntStateOf(0)
+
+    val theme: CardTheme get() = Themes.byId(themeId)
+
+    val hasActiveGame: Boolean
+        get() {
+            val g = game
+            return g != null && !g.isWon
+        }
+
+    fun wins(type: GameType): Int {
+        statsVersion // read for recomposition
+        return prefs.getInt("wins_${type.name}", 0)
+    }
+
+    fun played(type: GameType): Int {
+        statsVersion
+        return prefs.getInt("played_${type.name}", 0)
+    }
+
+    // ------------------------------------------------------------ navigation
+
+    fun goMenu() {
+        screen = Screen.MENU
+    }
+
+    fun openThemes() {
+        screen = Screen.THEMES
+    }
+
+    fun resume() {
+        if (game != null) screen = Screen.GAME
+    }
+
+    // ------------------------------------------------------------ settings
+
+    fun setDraw3(value: Boolean) {
+        klondikeDraw3 = value
+        prefs.edit().putBoolean("draw3", value).apply()
+    }
+
+    fun setSpiderSuits(value: Int) {
+        spiderSuits = value
+        prefs.edit().putInt("spider", value).apply()
+    }
+
+    fun isThemeUnlocked(t: CardTheme): Boolean = t.minRank <= Ranks.indexFor(xp)
+
+    fun selectTheme(t: CardTheme) {
+        if (!isThemeUnlocked(t)) return
+        themeId = t.id
+        prefs.edit().putInt("theme", t.id).apply()
+    }
+
+    // ------------------------------------------------------------ game flow
+
+    fun startGame(type: GameType) {
+        val variant = when (type) {
+            GameType.KLONDIKE -> if (klondikeDraw3) 3 else 1
+            GameType.SPIDER -> spiderSuits
+            else -> 0
+        }
+        launchGame(createGame(type, Random.nextLong(), variant), countPlayed = true)
+    }
+
+    fun newGame() {
+        val g = game ?: return
+        launchGame(createGame(g.type, Random.nextLong(), g.variant), countPlayed = true)
+    }
+
+    fun restart() {
+        val g = game ?: return
+        launchGame(createGame(g.type, g.seed, g.variant), countPlayed = false)
+    }
+
+    private fun launchGame(g: Game, countPlayed: Boolean) {
+        if (countPlayed) {
+            val key = "played_${g.type.name}"
+            prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).apply()
+            statsVersion++
+        }
+        game = g
+        seconds = 0
+        result = null
+        stuck = false
+        toast = null
+        autoRunning = false
+        screen = Screen.GAME
+        version++
+    }
+
+    fun onTap(pileId: Int, index: Int) {
+        val g = game ?: return
+        if (autoRunning || result != null) return
+        g.tap(pileId, index)
+        afterAction(g)
+    }
+
+    fun clearSelection() {
+        val g = game ?: return
+        g.clearSelection()
+        version++
+    }
+
+    fun undo() {
+        val g = game ?: return
+        if (autoRunning || result != null) return
+        if (g.undo()) afterAction(g)
+    }
+
+    fun tick() {
+        val g = game ?: return
+        if (result == null && !g.isWon && !autoRunning) seconds++
+    }
+
+    fun dismissStuck() {
+        stuck = false
+    }
+
+    fun clearToast() {
+        toast = null
+    }
+
+    fun autoFinish() {
+        val g = game ?: return
+        if (autoRunning || result != null || !g.canAutoFinish()) return
+        autoRunning = true
+        viewModelScope.launch {
+            while (game === g && g.autoStep()) {
+                version++
+                delay(60)
+            }
+            if (game === g) {
+                autoRunning = false
+                afterAction(g)
+            }
+        }
+    }
+
+    private fun afterAction(g: Game) {
+        toast = g.message
+        stuck = g.isStuck()
+        version++
+        if (g.isWon && result == null) onWin(g)
+    }
+
+    private fun onWin(g: Game) {
+        val gained = Scoring.xpForWin(g.type, g.variant, seconds, g.undos)
+        val oldRank = Ranks.indexFor(xp)
+        xp += gained
+        val newRank = Ranks.indexFor(xp)
+        val winKey = "wins_${g.type.name}"
+        val bestKey = "best_${g.type.name}"
+        prefs.edit()
+            .putInt("xp", xp)
+            .putInt(winKey, prefs.getInt(winKey, 0) + 1)
+            .putInt(bestKey, maxOf(prefs.getInt(bestKey, 0), g.score))
+            .apply()
+        statsVersion++
+        stuck = false
+        result = WinResult(gained, oldRank, newRank, g.score, g.moves, seconds)
+    }
+}
