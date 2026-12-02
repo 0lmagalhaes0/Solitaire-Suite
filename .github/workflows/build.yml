@@ -1,4 +1,4 @@
-name: Build signed APK
+name: Build APK
 
 on:
   workflow_dispatch:
@@ -18,19 +18,31 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
-      - name: Restore LMDevs signing key
+      - name: Unit tests
+        run: gradle testDebugUnitTest --stacktrace
+      - name: Restore LMDevs signing key (if secrets are set)
+        id: key
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          mkdir -p keystore
-          echo "$KEYSTORE_B64" | base64 -d > keystore/lmdevs-release.jks
-          printf 'storeFile=keystore/lmdevs-release.jks\nstorePassword=%s\nkeyAlias=lmdevs\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > keystore.properties
-      - name: Unit tests
-        run: gradle testDebugUnitTest
-      - name: Build release APK
-        run: gradle assembleRelease
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            mkdir -p keystore
+            echo "$KEYSTORE_B64" | base64 -d > keystore/lmdevs-release.jks
+            printf 'storeFile=keystore/lmdevs-release.jks\nstorePassword=%s\nkeyAlias=lmdevs\nkeyPassword=%s\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > keystore.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build signed release APK (LMDevs)
+        if: steps.key.outputs.signed == 'true'
+        run: gradle assembleRelease --stacktrace
+      - name: Build debug APK (no signing key configured)
+        if: steps.key.outputs.signed != 'true'
+        run: gradle assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: SolitaireSuite-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: SolitaireSuite-apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/debug/*.apk
