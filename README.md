@@ -5,7 +5,7 @@ and a rank that grows with every win (XP, 10 ranks, themes unlock as you rank up
 
 * Kotlin + Jetpack Compose, no assets: cards and suits are drawn as vectors. minSdk 26, targetSdk 35.
 * Game rules live in `app/src/main/java/.../engine` (pure Kotlin, unit-tested in `app/src/test`).
-* Tap a card to select it, tap a destination to move. Tap the selected card again to send it to a foundation.
+* Tap a card to play it to the best spot, or drag it. Cards slide and flip. Five random win animations. Rotate freely.
 
 ## Build the signed APK
 
