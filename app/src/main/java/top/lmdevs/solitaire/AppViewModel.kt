@@ -17,6 +17,7 @@ import top.lmdevs.solitaire.data.Ranks
 import top.lmdevs.solitaire.data.Scoring
 import top.lmdevs.solitaire.engine.Game
 import top.lmdevs.solitaire.engine.GameType
+import top.lmdevs.solitaire.engine.Hint
 import top.lmdevs.solitaire.engine.createGame
 import androidx.compose.runtime.mutableStateMapOf
 import top.lmdevs.solitaire.ui.CardTheme
@@ -66,6 +67,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var toast by mutableStateOf<String?>(null)
         private set
     var autoRunning by mutableStateOf(false)
+        private set
+    var hint by mutableStateOf<Hint?>(null)
         private set
     private var statsVersion by mutableIntStateOf(0)
 
@@ -211,12 +214,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             prefs.edit().putInt(key, prefs.getInt(key, 0) + 1).apply()
             statsVersion++
         }
+        audio.play(Sfx.SHUFFLE)
         game = g
         seconds = 0
         result = null
         stuck = false
         toast = null
         autoRunning = false
+        hint = null
         screen = Screen.GAME
         version++
     }
@@ -225,10 +230,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val g = game ?: return
         if (autoRunning || result != null) return
         val before = g.moves
+        val faceUps = faceUpCount(g)
         val stock = g.piles[pileId].kind == top.lmdevs.solitaire.engine.PileKind.STOCK
         g.tap(pileId, index)
-        if (g.moves != before) audio.play(if (stock) Sfx.DRAW else Sfx.PLACE)
-        else if (g.message != null) audio.play(Sfx.ERROR)
+        if (g.moves != before) {
+            if (stock) audio.play(if (g.type == GameType.SPIDER) Sfx.DEAL else Sfx.DRAW)
+            else playPlace(g, faceUps)
+        } else if (g.message != null) audio.play(Sfx.ERROR)
         afterAction(g)
     }
 
@@ -236,14 +244,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onMove(fromPile: Int, fromIndex: Int, toPile: Int): Boolean {
         val g = game ?: return false
         if (autoRunning || result != null) return false
+        val faceUps = faceUpCount(g)
         if (!g.moveTo(fromPile, fromIndex, toPile)) {
             toast = g.message
             if (g.message != null) audio.play(Sfx.ERROR)
             return false
         }
-        audio.play(Sfx.PLACE)
+        playPlace(g, faceUps)
         afterAction(g)
         return true
+    }
+
+    private fun faceUpCount(g: Game): Int = g.piles.sumOf { p -> p.cards.count { it.faceUp } }
+
+    /** The card lands; if that uncovered a card, its flip is heard just after. */
+    private fun playPlace(g: Game, faceUpsBefore: Int) {
+        audio.play(Sfx.PLACE)
+        if (faceUpCount(g) > faceUpsBefore) {
+            viewModelScope.launch {
+                delay(110)
+                audio.play(Sfx.FLIP)
+            }
+        }
+    }
+
+    fun showHint() {
+        val g = game ?: return
+        if (autoRunning || result != null) return
+        val h = g.findHint()
+        hint = h
+        toast = if (h == null) "No moves available" else null
+        version++
+    }
+
+    fun clearHint() {
+        hint = null
     }
 
     fun clearSelection() {
@@ -291,6 +326,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun afterAction(g: Game) {
+        hint = null
         toast = g.message
         stuck = g.isStuck()
         version++

@@ -35,3 +35,6 @@ class Pile(
 }
 
 class Selection(val pileId: Int, val index: Int)
+
+/** A suggested move: card [fromIndex] of [fromPile] (and all above it) to [toPile]. fromIndex -1 = use the stock. */
+class Hint(val fromPile: Int, val fromIndex: Int, val toPile: Int)

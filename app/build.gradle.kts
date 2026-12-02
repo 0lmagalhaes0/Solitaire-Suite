@@ -14,6 +14,7 @@ val keystoreProps = Properties().apply {
 val hasKeystore = keystoreProps.containsKey("storeFile")
 
 android {
+    testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "top.lmdevs.solitaire"
     compileSdk = 35
 

@@ -62,6 +62,12 @@ fun GameScreen(vm: AppViewModel) {
             vm.tick()
         }
     }
+    LaunchedEffect(vm.hint) {
+        if (vm.hint != null) {
+            delay(4000)
+            vm.clearHint()
+        }
+    }
     // auto-hide hints
     val toast = vm.toast
     LaunchedEffect(toast) {
@@ -103,21 +109,24 @@ fun GameScreen(vm: AppViewModel) {
         Stat("MOVES", game.moves.toString())
         Stat("TIME", formatTime(vm.seconds))
     }
-    val actions: @Composable () -> Unit = {
+    val actions: @Composable (Modifier, Boolean) -> Unit = { bm, cp ->
         PillButton(
             "Undo",
+            bm,
+            compact = cp,
             accent = th.accent,
             primary = true,
             enabled = game.canUndo && !vm.autoRunning && result == null
         ) { vm.undo() }
-        PillButton("New", accent = th.accent, enabled = !vm.autoRunning) {
+        PillButton("Hint", bm, compact = cp, accent = th.accent, enabled = !vm.autoRunning && result == null) { vm.showHint() }
+        PillButton("New", bm, compact = cp, accent = th.accent, enabled = !vm.autoRunning) {
             if (game.moves > 0 && !game.isWon) confirm = Confirm.NEW else vm.newGame()
         }
-        PillButton("Restart", accent = th.accent, enabled = !vm.autoRunning) {
+        PillButton("Restart", bm, compact = cp, accent = th.accent, enabled = !vm.autoRunning) {
             if (game.moves > 0 && !game.isWon) confirm = Confirm.RESTART else vm.restart()
         }
         if (game.canAutoFinish()) {
-            PillButton("Finish", accent = th.accent, primary = true, enabled = !vm.autoRunning) {
+            PillButton("Finish", bm, compact = cp, accent = th.accent, primary = true, enabled = !vm.autoRunning) {
                 vm.autoFinish()
             }
         }
@@ -131,7 +140,8 @@ fun GameScreen(vm: AppViewModel) {
                 onTap = { pile, index -> vm.onTap(pile, index) },
                 onMove = { from, index, to -> vm.onMove(from, index, to) },
                 onBackgroundTap = { vm.clearSelection() },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                hint = vm.hint
             )
             if (toast != null) {
                 Text(
@@ -167,7 +177,7 @@ fun GameScreen(vm: AppViewModel) {
                         Column { Stat("SCORE", game.score.toString()); Stat("MOVES", game.moves.toString()) }
                         Stat("TIME", formatTime(vm.seconds))
                     }
-                    actions()
+                    actions(Modifier.fillMaxWidth(), false)
                 }
                 board(Modifier.weight(1f).fillMaxHeight())
             }
@@ -185,8 +195,8 @@ fun GameScreen(vm: AppViewModel) {
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                ) { actions() }
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) { actions(Modifier.weight(1f), true) }
             }
         }
 

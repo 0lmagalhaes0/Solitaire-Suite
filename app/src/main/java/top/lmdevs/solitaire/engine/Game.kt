@@ -79,6 +79,80 @@ abstract class Game(val type: GameType, val seed: Long) {
     /** True if the card at [index] may be picked up and dragged. */
     abstract fun canDrag(pileId: Int, index: Int): Boolean
 
+    /**
+     * Suggests the most useful legal move (unlimited, free). Candidates are found by playing each
+     * move and undoing it again, so the hint always agrees with the real rules.
+     */
+    fun findHint(): Hint? {
+        val savedSel = selection
+        val savedMsg = message
+        var best: Hint? = null
+        var bestScore = 0f
+        val pileCount = piles.size
+        for (pid in 0 until pileCount) {
+            // undo() swaps in fresh Pile objects, so always re-read the pile
+            var p = piles[pid]
+            if (p.kind == PileKind.STOCK || p.kind == PileKind.FOUNDATION) continue
+            val cardCount = p.cards.size
+            for (i in 0 until cardCount) {
+                p = piles[pid]
+                if (i >= p.cards.size || !canDrag(p.id, i)) continue
+                val card = p.cards[i]
+                val count = p.cards.size - i
+                val reveals = p.kind == PileKind.TABLEAU && i > 0 && !p.cards[i - 1].faceUp
+                val wholeColumn = p.kind == PileKind.TABLEAU && i == 0
+                val before = moves
+                val undosBefore = undos
+                tap(p.id, i)
+                if (moves != before) {
+                    var dest: Pile? = null
+                    for (q in piles) if (q.id != p.id && q.cards.any { it.uid == card.uid }) dest = q
+                    var score = 0f
+                    if (dest != null) {
+                        val joinsSuit = dest.kind == PileKind.TABLEAU && dest.cards.size > count &&
+                            dest.cards[dest.cards.size - count - 1].suit == card.suit
+                        score = when {
+                            dest.kind == PileKind.FOUNDATION -> 5f
+                            reveals -> 4f
+                            p.kind == PileKind.PEAK -> 2f
+                            p.kind == PileKind.WASTE -> 3f
+                            type == GameType.SPIDER && joinsSuit -> 2f
+                            type == GameType.SPIDER -> 0f
+                            p.kind == PileKind.FREECELL -> 2.5f
+                            dest.kind == PileKind.FREECELL -> 0.2f
+                            wholeColumn -> 1.5f
+                            type == GameType.FREECELL -> 0.6f
+                            else -> 0f // shuffling a face-up run sideways achieves nothing
+                        }
+                        if (score > bestScore) {
+                            bestScore = score
+                            best = Hint(p.id, i, dest.id)
+                        }
+                    }
+                    undo()
+                    undos = undosBefore
+                }
+            }
+        }
+        if (best == null) {
+            for (pid in 0 until pileCount) {
+                if (piles[pid].kind != PileKind.STOCK) continue
+                val before = moves
+                val undosBefore = undos
+                tap(pid, 0)
+                if (moves != before) {
+                    best = Hint(pid, -1, pid)
+                    undo()
+                    undos = undosBefore
+                    break
+                }
+            }
+        }
+        selection = savedSel
+        message = savedMsg
+        return best
+    }
+
     open fun isStuck(): Boolean = false
     open fun canAutoFinish(): Boolean = false
     open fun autoStep(): Boolean = false

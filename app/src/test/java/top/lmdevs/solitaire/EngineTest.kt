@@ -82,4 +82,36 @@ class EngineTest {
         assertTrue(g.piles[29].cards.all { it.faceUp })
         assertTrue(g.piles.none { it.kind == PileKind.STOCK && it.cards.isNotEmpty() })
     }
+
+    @Test
+    fun hints_are_legal_and_side_effect_free() {
+        var found = 0
+        for (type in GameType.values()) {
+            for (seed in 1L..40L) {
+                val variant = when (type) { GameType.KLONDIKE -> 3; GameType.SPIDER -> 2; else -> 0 }
+                val g = createGame(type, seed, variant)
+                val rnd = Random(seed)
+                repeat(60) {
+                    val before = dump(g)
+                    val moves = g.moves
+                    val undos = g.undos
+                    val score = g.score
+                    val h = g.findHint()
+                    assertEquals(before, dump(g))
+                    assertEquals(moves, g.moves)
+                    assertEquals(undos, g.undos)
+                    assertEquals(score, g.score)
+                    if (h != null) {
+                        found++
+                        val ok = if (h.fromIndex < 0) g.tap(h.fromPile, 0) else g.moveTo(h.fromPile, h.fromIndex, h.toPile)
+                        assertTrue("$type hint not playable", ok)
+                    } else {
+                        val p = g.piles[rnd.nextInt(g.piles.size)]
+                        g.tap(p.id, rnd.nextInt(-1, p.cards.size))
+                    }
+                }
+            }
+        }
+        assertTrue(found > 500)
+    }
 }

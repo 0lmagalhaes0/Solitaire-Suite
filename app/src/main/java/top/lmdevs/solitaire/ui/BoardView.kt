@@ -40,11 +40,13 @@ import top.lmdevs.solitaire.engine.Card
 import top.lmdevs.solitaire.engine.Fan
 import top.lmdevs.solitaire.engine.Game
 import top.lmdevs.solitaire.engine.GameType
+import top.lmdevs.solitaire.engine.Hint
 import top.lmdevs.solitaire.engine.Pile
 import top.lmdevs.solitaire.engine.PileKind
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 // ------------------------------------------------------------------ suit shapes
 
@@ -333,7 +335,8 @@ fun BoardView(
     onTap: (Int, Int) -> Unit,
     onMove: (Int, Int, Int) -> Boolean,
     onBackgroundTap: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hint: Hint? = null
 ) {
     val d = LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -355,6 +358,9 @@ fun BoardView(
     }
     val paint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    }
+    LaunchedEffect(hint) {
+        while (hint != null) withFrameNanos { tick = it }
     }
 
     fun finishDrag() {
@@ -416,6 +422,7 @@ fun BoardView(
     ) {
         tick.let { }
         drawBoard(game, layout, theme, paint, d, animator, System.nanoTime(), drag)
+        if (hint != null) drawHint(hint, game, layout, theme, d, System.nanoTime())
     }
 }
 
@@ -491,6 +498,26 @@ private fun DrawScope.drawBoard(
     }
 }
 
+/** Pulsing outline on the card to move and on the place it should go. */
+private fun DrawScope.drawHint(h: Hint, game: Game, lay: BoardLayout, th: CardTheme, d: Float, now: Long) {
+    val pulse = 0.55f + 0.45f * sin(now / 1_000_000_000.0 * 6.0).toFloat()
+    val col = th.accent.copy(alpha = pulse)
+    fun outline(r: Rect) {
+        val cr = CornerRadius(r.width * 0.12f)
+        drawRoundRect(th.accent.copy(alpha = 0.18f * pulse), r.topLeft, r.size, cr)
+        drawRoundRect(col, r.topLeft, r.size, cr, style = Stroke(3.5f * d))
+    }
+    if (h.fromIndex < 0) {
+        val cs = lay.cards[h.fromPile]
+        outline(if (cs.isEmpty()) lay.slots[h.fromPile] else cs[cs.size - 1])
+        return
+    }
+    val src = lay.cards[h.fromPile]
+    for (i in h.fromIndex until src.size) outline(src[i])
+    val dst = lay.cards[h.toPile]
+    outline(if (dst.isEmpty()) lay.slots[h.toPile] else dst[dst.size - 1])
+}
+
 private fun DrawScope.drawCardFrame(f: Frame, c: Card, th: CardTheme, paint: Paint, d: Float, selected: Boolean) {
     val shown = c.copy(faceUp = f.faceUp)
     if (f.scaleX < 0.999f) {
@@ -547,49 +574,6 @@ internal fun DrawScope.drawCard(r: Rect, c: Card, th: CardTheme, paint: Paint, d
         val cr = CornerRadius(r.width * 0.12f)
         drawRoundRect(th.accent.copy(alpha = 0.28f), r.topLeft, r.size, cr)
         drawRoundRect(th.accent, r.topLeft, r.size, cr, style = Stroke(2.5f * d))
-    }
-}
-
-internal fun DrawScope.drawFace(r: Rect, c: Card, th: CardTheme, paint: Paint, d: Float) {
-    val w = r.width
-    val cr = CornerRadius(w * 0.12f)
-    drawRoundRect(Color(0x55000000), Offset(r.left, r.top + 1.5f * d), r.size, cr)
-    drawRoundRect(th.face, r.topLeft, r.size, cr)
-    drawRoundRect(th.faceBorder, r.topLeft, r.size, cr, style = Stroke(1f * d))
-
-    val col = if (c.isRed) th.red else th.black
-    val label = rankLabel(c.rank)
-    val nc = drawContext.canvas.nativeCanvas
-    // large corner index: rank and suit side by side so it stays readable on fanned cards
-    val ts = w * (if (c.rank == 10) 0.38f else 0.44f)
-    paint.color = col.toArgb()
-    paint.textSize = ts
-    paint.textAlign = Paint.Align.LEFT
-    val tx = r.left + w * 0.07f
-    val base = r.top + w * 0.05f + ts * 0.74f
-    nc.drawText(label, tx, base, paint)
-    val tw = paint.measureText(label)
-    val ss = w * 0.34f
-    drawSuit(c.suit, tx + tw + w * 0.03f, base - ss * 0.88f, ss, col)
-
-    val cx = r.center.x
-    if (c.rank >= 11) {
-        val ix = r.left + w * 0.14f
-        val iy = r.top + r.height * 0.40f
-        val iw = w * 0.72f
-        val ih = r.height * 0.50f
-        val ir = CornerRadius(w * 0.06f)
-        drawRoundRect(col.copy(alpha = 0.08f), Offset(ix, iy), Size(iw, ih), ir)
-        drawRoundRect(col.copy(alpha = 0.55f), Offset(ix, iy), Size(iw, ih), ir, style = Stroke(1f * d))
-        val s2 = w * 0.34f
-        drawSuit(c.suit, cx - s2 / 2f, iy + w * 0.05f, s2, col)
-        paint.color = col.toArgb()
-        paint.textSize = w * 0.42f
-        paint.textAlign = Paint.Align.CENTER
-        nc.drawText(label, cx, iy + ih - w * 0.07f, paint)
-    } else {
-        val s = if (c.rank == 1) w * 0.72f else w * 0.58f
-        drawSuit(c.suit, cx - s / 2f, r.top + r.height * 0.68f - s / 2f, s, col)
     }
 }
 

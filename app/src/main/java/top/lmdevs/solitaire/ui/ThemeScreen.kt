@@ -51,7 +51,7 @@ fun ThemeScreen(vm: AppViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PillButton("‹  Back", accent = current.accent) { vm.goMenu() }
             Spacer(Modifier.width(14.dp))
-            Text("Themes", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("Themes & customise", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -61,45 +61,10 @@ fun ThemeScreen(vm: AppViewModel) {
         )
         Spacer(Modifier.height(16.dp))
 
-        for (t in Themes.all) {
-            val unlocked = vm.isThemeUnlocked(t)
-            val selected = t.id == current.id
-            val shape = RoundedCornerShape(22.dp)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0x30000000))
-                    .border(
-                        if (selected) 2.dp else 1.dp,
-                        if (selected) current.accent else Color(0x22FFFFFF),
-                        shape
-                    )
-                    .clickable(enabled = unlocked) { vm.selectTheme(t) }
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ThemePreview(t, unlocked)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(t.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        when {
-                            selected -> "Selected"
-                            unlocked -> "Tap to use"
-                            else -> "Unlocks at rank ${t.minRank + 1} · ${Ranks.all[t.minRank].name}"
-                        },
-                        color = if (selected) current.accent else Color.White.copy(alpha = 0.7f),
-                        fontSize = 13.sp
-                    )
-                }
-                if (!unlocked) Text("🔒", fontSize = 20.sp)
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-
-        Spacer(Modifier.height(8.dp))
+        Text("Your cards", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        LivePreview(current)
+        Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "Customise",
@@ -145,6 +110,47 @@ fun ThemeScreen(vm: AppViewModel) {
             }
             Spacer(Modifier.height(14.dp))
         }
+        Spacer(Modifier.height(6.dp))
+        Text("Themes", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        for (t in Themes.all) {
+            val unlocked = vm.isThemeUnlocked(t)
+            val selected = t.id == current.id
+            val shape = RoundedCornerShape(22.dp)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(Color(0x30000000))
+                    .border(
+                        if (selected) 2.dp else 1.dp,
+                        if (selected) current.accent else Color(0x22FFFFFF),
+                        shape
+                    )
+                    .clickable(enabled = unlocked) { vm.selectTheme(t) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ThemePreview(t, unlocked)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        when {
+                            selected -> "Selected"
+                            unlocked -> "Tap to use"
+                            else -> "Unlocks at rank ${t.minRank + 1} · ${Ranks.all[t.minRank].name}"
+                        },
+                        color = if (selected) current.accent else Color.White.copy(alpha = 0.7f),
+                        fontSize = 13.sp
+                    )
+                }
+                if (!unlocked) Text("🔒", fontSize = 20.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
     }
 }
 
@@ -193,6 +199,29 @@ private fun ThemePreview(t: CardTheme, unlocked: Boolean) {
             drawFace(faceRect, Card(12, 1, true), t, paint, d)
             drawFace(faceRect2, Card(1, 0, true), t, paint, d)
             if (!unlocked) drawRect(Color(0x99000000), Offset.Zero, size)
+        }
+    }
+}
+
+/** Shows the theme exactly as it will appear in game, including any customised elements. */
+@Composable
+private fun LivePreview(t: CardTheme) {
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD } }
+    val d = LocalDensity.current.density
+    Canvas(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp))) {
+        drawRect(Brush.verticalGradient(listOf(t.tableTop, t.tableBottom)))
+        val ch = size.height * 0.78f
+        val cw = ch / 1.42f
+        val y = (size.height - ch) / 2f
+        val cards = listOf(Card(1, 1, true), Card(7, 0, true), Card(12, 1, true), Card(13, 3, true), Card(11, 2, true))
+        val gap = cw * 0.18f
+        val total = (cards.size + 1) * cw + cards.size * gap
+        var x = (size.width - total) / 2f
+        drawBack(Rect(x, y, x + cw, y + ch), t, d)
+        x += cw + gap
+        for (c in cards) {
+            drawFace(Rect(x, y, x + cw, y + ch), c, t, paint, d)
+            x += cw + gap
         }
     }
 }

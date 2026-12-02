@@ -50,6 +50,7 @@ fun PillButton(
     accent: Color = Color(0xFFFFD54F),
     primary: Boolean = false,
     enabled: Boolean = true,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     val bg = if (primary) accent else Color(0x33FFFFFF)
@@ -60,10 +61,10 @@ fun PillButton(
             .clip(RoundedCornerShape(50))
             .background(bg.copy(alpha = bg.alpha * k))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 11.dp),
+            .padding(horizontal = if (compact) 4.dp else 18.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = fg.copy(alpha = k), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Text(text, color = fg.copy(alpha = k), fontWeight = FontWeight.SemiBold, fontSize = if (compact) 13.sp else 15.sp, maxLines = 1)
     }
 }
 
