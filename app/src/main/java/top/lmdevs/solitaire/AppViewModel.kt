@@ -103,7 +103,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("draw3", value).apply()
     }
 
-    fun setSpiderSuits(value: Int) {
+    fun chooseSpiderSuits(value: Int) {
         spiderSuits = value
         prefs.edit().putInt("spider", value).apply()
     }

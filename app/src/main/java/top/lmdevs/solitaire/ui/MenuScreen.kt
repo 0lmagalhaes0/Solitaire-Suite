@@ -133,13 +133,13 @@ fun MenuScreen(vm: AppViewModel) {
                     }
                 } else {
                     VariantButton("1 suit  ·  easy", th.accent) {
-                        vm.setSpiderSuits(1); variantFor = null; vm.startGame(vf)
+                        vm.chooseSpiderSuits(1); variantFor = null; vm.startGame(vf)
                     }
                     VariantButton("2 suits  ·  medium, 2× XP", th.accent) {
-                        vm.setSpiderSuits(2); variantFor = null; vm.startGame(vf)
+                        vm.chooseSpiderSuits(2); variantFor = null; vm.startGame(vf)
                     }
                     VariantButton("4 suits  ·  hard, 3.5× XP", th.accent) {
-                        vm.setSpiderSuits(4); variantFor = null; vm.startGame(vf)
+                        vm.chooseSpiderSuits(4); variantFor = null; vm.startGame(vf)
                     }
                 }
             }
